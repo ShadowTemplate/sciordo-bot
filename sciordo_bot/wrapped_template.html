@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sciordobot Wrapped</title>
+<meta name="claude:search" content="A year-in-review story page in the style of Spotify Wrapped. Scroll through full-screen cards with big numbers, bar charts and a leaderboard, then pick your initials to get a personal recap. Dark brown background with gold and orange accents.">
+<style>
+  :root { --bg:#1b1209; --card:#2a1b0e; --ink:#fff4e0; --muted:#c9ad86; --gold:#ffc83d; --accent:#ff7a3d; --good:#7bd88f; }
+  * { box-sizing: border-box; margin: 0; }
+  html { scroll-snap-type: y mandatory; }
+  body { background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  section { min-height: 100svh; scroll-snap-align: start; display: flex; flex-direction: column; justify-content: center;
+            align-items: center; text-align: center; padding: 2.5rem 1.5rem; gap: 1rem; }
+  section:nth-child(odd) { background: radial-gradient(circle at 50% 0%, #3b2410, var(--bg) 70%); }
+  .eyebrow { color: var(--muted); letter-spacing: .15em; text-transform: uppercase; font-size: .85rem; }
+  .big { font-size: clamp(4rem, 22vw, 9rem); font-weight: 800; line-height: 1; color: var(--gold); }
+  h1 { font-size: clamp(2.2rem, 9vw, 4.5rem); line-height: 1.05; }
+  h2 { font-size: clamp(1.4rem, 5vw, 2.2rem); }
+  p { color: var(--muted); max-width: 32rem; font-size: 1.1rem; }
+  p b { color: var(--ink); }
+  .emoji { font-size: 4rem; }
+  .bars { display: flex; align-items: flex-end; gap: 3px; height: 180px; width: min(100%, 36rem); }
+  .bars div { flex: 1; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; }
+  .bars div.top { background: var(--gold); }
+  .axis { display: flex; justify-content: space-between; width: min(100%, 36rem); color: var(--muted); font-size: .8rem; }
+  .board { width: min(100%, 30rem); display: grid; gap: .5rem; text-align: left; }
+  .row { display: grid; grid-template-columns: 2.2rem 3rem 1fr 3.2rem; align-items: center; gap: .5rem; }
+  .row .track { background: var(--card); border-radius: 99px; height: .9rem; overflow: hidden; }
+  .row .fill { background: linear-gradient(90deg, var(--accent), var(--gold)); height: 100%; }
+  .row span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  select { font: inherit; font-size: 1.4rem; padding: .6rem 1rem; border-radius: 12px; background: var(--card); color: var(--ink);
+           border: 2px solid var(--gold); }
+  #personal section { animation: pop .5s ease both; }
+  @keyframes pop { from { opacity: 0; transform: translateY(20px); } }
+  .hint { font-size: .9rem; opacity: .7; }
+  @media (prefers-reduced-motion: reduce) { #personal section { animation: none; } }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const DATA = /*WRAPPED_DATA*/null;
+const G = DATA.global, U = DATA.users;
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const WEEKDAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const MEDALS = ['🥇','🥈','🥉'];
+const hr = h => `${h}:00–${h + 1}:00`;
+const fmtDay = iso => { const d = new Date(iso + 'T12:00:00'); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+const pct = x => Math.round(x * 100) + '%';
+const clock = h => `${Math.floor(h)}:${String(Math.floor(h % 1 * 60)).padStart(2, '0')}`;
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+function bars(values, labels) {
+  const max = Math.max(...values);
+  return `<div class="bars" role="img" aria-label="Bar chart">${values.map((v, i) =>
+    `<div class="${v === max ? 'top' : ''}" style="height:${100 * v / max}%" title="${labels[i]}: ${v}"></div>`).join('')}</div>`;
+}
+const card = html => `<section>${html}</section>`;
+
+function globalCards() {
+  const max = G.leaderboard[0][1];
+  return [
+    card(`<div class="emoji">💩</div><div class="eyebrow">Sciordobot</div><h1>Wrapped ${G.year}</h1>
+          <p>Another year of dedication. Scroll down to relive it.</p>`),
+    card(`<div class="eyebrow">Together we made</div><div class="big">${G.total}</div>
+          <h2>poos in ${G.year}</h2>
+          <p><b>${G.users}</b> people, <b>${G.per_day.toFixed(1)}</b> poos a day. Laid end to end they'd stretch <b>${Math.round(G.meters)} metres</b>.</p>`),
+    card(`<div class="eyebrow">The leaderboard</div><h2>Who carried the team</h2>
+          <div class="board">${G.leaderboard.map(([u, n], i) => `<div class="row"><span>${MEDALS[i] || i + 1}</span><b>${esc(u)}</b>
+            <span class="track"><span class="fill" style="display:block;width:${100 * n / max}%"></span></span><span>${n}</span></div>`).join('')}</div>`),
+    card(`<div class="eyebrow">Rush hour</div><div class="big">${G.peak_hour}:00</div>
+          <h2>is when the nation goes</h2>${bars(G.hours, G.hours.map((_, h) => hr(h)))}
+          <div class="axis"><span>0:00</span><span>12:00</span><span>23:00</span></div>`),
+    card(`<div class="eyebrow">The year in poos</div><h2>${MONTHS[G.best_month - 1]} was the peak</h2>
+          ${bars(G.months, MONTHS)}<div class="axis"><span>Jan</span><span>Jun</span><span>Dec</span></div>
+          <p>Biggest day: <b>${fmtDay(G.best_day)}</b> with <b>${G.best_day_n}</b> poos.</p>`),
+    card(`<div class="emoji">🤝</div><div class="eyebrow">Poo summit</div><h2>${G.summit.users.length} people, one hour</h2>
+          <p><b>${G.summit.users.map(esc).join(', ')}</b> all went at ${hr(G.summit.hour)} on <b>${fmtDay(G.summit.day)}</b>.
+          In total ${G.sessions} hours saw two or more of you at once.</p>`),
+    card(`<div class="eyebrow">And now, the personal part</div><h2>Who are you?</h2>
+          <select id="who" aria-label="Pick your initials"><option value="">Pick your initials</option>
+          ${Object.keys(U).map(u => `<option>${esc(u)}</option>`).join('')}</select>
+          <p class="hint">Your personal cards appear below.</p>`),
+  ].join('');
+}
+
+function personalCards(u) {
+  const s = U[u];
+  const mateLine = s.mate ? card(`<div class="emoji">🤝</div><div class="eyebrow">Your poo soulmate</div><div class="big">${esc(s.mate)}</div>
+    <p>You went in the very same hour <b>${s.mate_n}</b> times.</p>`) : '';
+  return [
+    card(`<div class="eyebrow">${esc(u)}, you made</div><div class="big">${s.total}</div>
+          <h2>poos in ${G.year}</h2><p>${MEDALS[s.rank - 1] || ''} <b>#${s.rank}</b> of ${s.users}, ${pct(s.share)} of the group's output.</p>`),
+    card(`<div class="eyebrow">Your hour</div><div class="big">${s.favourite_hour}:00</div>
+          <h2>is your favourite</h2>${bars(s.hours, s.hours.map((_, h) => hr(h)))}
+          <p>${pct(s.favourite_hour_share)} of your poos, average time <b>${clock(s.avg_hour)}</b>.${s.night_poos ? ` Plus <b>${s.night_poos}</b> after midnight.` : ''}</p>`),
+    card(`<div class="emoji">🔥</div><div class="eyebrow">Longest streak</div><div class="big">${s.streak}</div>
+          <h2>days in a row</h2><p>Ending on <b>${fmtDay(s.streak_end)}</b>.
+          ${s.drought ? `Your longest drought was <b>${s.drought}</b> days, from ${fmtDay(s.drought_start)}.` : 'No droughts at all.'}</p>`),
+    card(`<div class="eyebrow">Your best month</div><h2>${MONTHS[s.best_month - 1]}: ${s.best_month_n} poos</h2>
+          ${bars(s.months, MONTHS)}<div class="axis"><span>Jan</span><span>Jun</span><span>Dec</span></div>
+          <p>Best day: <b>${fmtDay(s.best_day)}</b> (${s.best_day_n}). You poo mostly on <b>${WEEKDAYS[s.best_weekday]}s</b>.</p>`),
+    s.golden ? card(`<div class="emoji">✨</div><div class="eyebrow">Golden poos</div><div class="big">${s.golden}</div>
+          <p>Poos whose hour matches the day of the month, like 16:00 on the 16th.</p>`) : '',
+    mateLine,
+    card(`<div class="emoji">🐦</div><h2>See you in ${G.year + 1}</h2><p>It's never too late to poo.</p>`),
+  ].join('');
+}
+
+document.getElementById('app').innerHTML = globalCards() + '<div id="personal"></div>';
+document.getElementById('who').addEventListener('change', e => {
+  const box = document.getElementById('personal');
+  box.innerHTML = e.target.value ? personalCards(e.target.value) : '';
+  if (e.target.value) box.firstElementChild.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+});
+</script>
+</body>
+</html>
