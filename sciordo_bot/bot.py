@@ -6,15 +6,18 @@ from zoneinfo import ZoneInfo
 import telegram
 from gspread.exceptions import WorksheetNotFound
 
-from sciordo_bot.constants import ADMIN_CHAT_ID, BOT_COMMANDS, DROPBOX_UPDATES_DIR_PATH, \
+from sciordo_bot.constants import ADMIN_CHAT_ID, BOT_COMMANDS, COMMAND_ALIASES, DROPBOX_UPDATES_DIR_PATH, \
     NEXT_MONTH_WORKSHITS_DAY, WORKSHIT_TEMPLATE, WORKSHITS, TIMEZONE
 from sciordo_bot.credentials import SCIORDO_BOT_TOKEN, SPREADSHIT_IDS
 from sciordo_bot.dropbox_service import DropboxService
 from sciordo_bot.logger import get_application_logger
 from sciordo_bot.sheet_service import SheetService
 from sciordo_bot.time_utils import DEFAULT_DATE_FORMAT
+from sciordo_bot.wrapped import Wrapped
 
 log = get_application_logger()
+
+WRAPPED_CACHE_TTL = timedelta(hours=1)
 
 class SciordoBot:
 
@@ -27,6 +30,8 @@ class SciordoBot:
         self._workshit_creation_lock = Lock()
         # ...and don't let two updates of the same user overwrite each other's cell
         self._cell_lock = Lock()
+        self._wrapped = {}  # by year: (loaded at, Wrapped)
+        self._wrapped_lock = Lock()
 
     def update_inline_keyboard(self, chat_id):
         kb = [
@@ -68,9 +73,10 @@ class SciordoBot:
                 text=f"Update from unknown user: {update.message}.",
             )
         elif hasattr(update.message, 'text'):
-            if update.message.text in BOT_COMMANDS:
+            command = COMMAND_ALIASES.get(update.message.text, update.message.text)
+            if command in BOT_COMMANDS:
                 log.info(f"Processing command...")
-                method_name = f"process_command_{BOT_COMMANDS[update.message.text][0]}"
+                method_name = f"process_command_{BOT_COMMANDS[command][0]}"
                 method = getattr(self, method_name)
                 try:
                     method(update)
@@ -248,6 +254,21 @@ class SciordoBot:
             text=f"{message}"
                  f"\n\nNon è mai troppo tardi per cagare! 🐦"
                  f"\n\nWorkshit: {workshit.url}",
+        )
+
+    def process_command_wrapped(self, update):
+        chat_id = str(update['message']['chat']['id'])
+        year = self._now_local().year
+        with self._wrapped_lock:
+            cached = self._wrapped.get(year)
+            # the whole year is read in one API call: reuse it for a while
+            if cached is None or datetime.now() - cached[0] > WRAPPED_CACHE_TTL:
+                wrapped = Wrapped(year, spreadshit=self._get_spreadshit(year))
+                wrapped.load()
+                cached = self._wrapped[year] = (datetime.now(), wrapped)
+        self._bot.send_message(
+            chat_id=chat_id,
+            text=cached[1].user_message(WORKSHITS[chat_id]),
         )
 
     def create_next_month_workshits(self, _bot=None, _job=None):

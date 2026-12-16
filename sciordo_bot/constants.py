@@ -10,6 +10,12 @@ BOT_COMMANDS = {
     '💩 🕑 -2': ("new_poo_2_hrs_ago", "Logga una 💩 per due ore fa."),
     '💩 ❌': ("delete_last_poo", "Elimina l'ultima 💩 registrata oggi."),
     '💩 📊': ("recap_poo", "Recap delle 💩 di oggi."),
+    '💩 🎁': ("wrapped", "Il tuo Sciordobot Wrapped dell'anno."),
+}
+
+# typed commands that are the same as a keyboard button
+COMMAND_ALIASES = {
+    '/wrapped': '💩 🎁',
 }
 
 WORKSHITS = {
