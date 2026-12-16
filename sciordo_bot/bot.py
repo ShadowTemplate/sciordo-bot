@@ -25,6 +25,8 @@ class SciordoBot:
         self._spreadshits = {}  # by year
         # updates are processed in parallel: don't create the same workshit twice
         self._workshit_creation_lock = Lock()
+        # ...and don't let two updates of the same user overwrite each other's cell
+        self._cell_lock = Lock()
 
     def update_inline_keyboard(self, chat_id):
         kb = [
@@ -85,13 +87,18 @@ class SciordoBot:
         self._storage.create_file(update_file)
         log.info(f"Stored update_id.")
 
-    def _now_local(self, hours_ago=0):
-        # subtract in UTC so the result stays correct across DST changes
-        now_dt = datetime.now(timezone.utc) - timedelta(hours=hours_ago)
-        return now_dt.astimezone(ZoneInfo(TIMEZONE))
+    def _now_local(self):
+        return datetime.now(timezone.utc).astimezone(ZoneInfo(TIMEZONE))
 
-    def get_current_workshit(self, chat_id):
-        return self._get_workshit(chat_id, self._now_local())
+    def _sent_local(self, update, hours_ago=0):
+        # Local time at which the user sent the message, not the time we process
+        # it: after a restart the backlog is processed all at once, much later.
+        sent_dt = update.message.date
+        if sent_dt.tzinfo is None:  # python-telegram-bot returns UTC datetimes
+            sent_dt = sent_dt.replace(tzinfo=timezone.utc)
+        # subtract in UTC so the result stays correct across DST changes
+        sent_dt -= timedelta(hours=hours_ago)
+        return sent_dt.astimezone(ZoneInfo(TIMEZONE))
 
     def _get_spreadshit(self, year):
         if year not in self._spreadshits:
@@ -146,9 +153,6 @@ class SciordoBot:
         log.info(f"Copied the workshit template to the {year} spreadshit.")
         return template
 
-    def _get_now_coord(self, chat_id):
-        return self._get_coord(self._now_local())
-
     def _get_coord(self, dt):
         log.info(dt.strftime(DEFAULT_DATE_FORMAT))
         row = dt.day + 1  # row offset
@@ -161,12 +165,13 @@ class SciordoBot:
     def _log_poo(self, chat_id, workshit, row, col):
         cell = self._get_cell_from_row_col(row, col)
         log.info(f"Logging poo for {chat_id} at {cell}...")
-        value = workshit.get(cell)
-        if not value:
-            value = ''
-        else:
-            value = value[0][0]
-        workshit.update_cell(row=row, col=col, value=value + '💩')
+        with self._cell_lock:
+            value = workshit.get(cell)
+            if not value:
+                value = ''
+            else:
+                value = value[0][0]
+            workshit.update_cell(row=row, col=col, value=value + '💩')
         log.info(f"Logged poo for {chat_id} at {cell}.")
         self._bot.send_message(
             chat_id=chat_id,
@@ -176,7 +181,7 @@ class SciordoBot:
 
     def _log_poo_hours_ago(self, update, hours_ago):
         chat_id = str(update['message']['chat']['id'])
-        poo_dt = self._now_local(hours_ago)
+        poo_dt = self._sent_local(update, hours_ago)
         # the poo may belong to the previous day or month
         workshit = self._get_workshit(chat_id, poo_dt)
         row, col = self._get_coord(poo_dt)
@@ -193,18 +198,20 @@ class SciordoBot:
 
     def process_command_delete_last_poo(self, update):
         chat_id = str(update['message']['chat']['id'])
-        workshit = self.get_current_workshit(chat_id)
-        row, col = self._get_now_coord(chat_id)
+        sent_dt = self._sent_local(update)
+        workshit = self._get_workshit(chat_id, sent_dt)
+        row, col = self._get_coord(sent_dt)
         while col > 1:  # column A holds the date
             cell = self._get_cell_from_row_col(row, col)
-            value = workshit.get(cell)
+            with self._cell_lock:
+                value = workshit.get(cell)
+                if value:
+                    value = value[0][0]
+                    log.info(f"Deleting poo for {chat_id} at {cell}...")
+                    workshit.update_cell(row=row, col=col, value=value[:-1])
             if not value:
                 col -= 1
                 continue
-
-            value = value[0][0]
-            log.info(f"Deleting poo for {update['message']['chat']['id']} at {cell}...")
-            workshit.update_cell(row=row, col=col, value=value[:-1])
             log.info(f"Deleted poo for {chat_id} at {cell}.")
             self._bot.send_message(
                 chat_id=chat_id,
@@ -220,8 +227,9 @@ class SciordoBot:
 
     def process_command_recap_poo(self, update):
         chat_id = str(update['message']['chat']['id'])
-        workshit = self.get_current_workshit(chat_id)
-        row, col = self._get_now_coord(chat_id)
+        sent_dt = self._sent_local(update)
+        workshit = self._get_workshit(chat_id, sent_dt)
+        row, col = self._get_coord(sent_dt)
         poos = []
         while col > 1:
             cell = self._get_cell_from_row_col(row, col)
